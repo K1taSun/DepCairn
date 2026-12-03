@@ -1,0 +1,11 @@
+.git
+.env
+.env.example
+.pytest_cache
+__pycache__
+*.pyc
+tests
+README.md
+LICENSE
+.github
+stack.yml
