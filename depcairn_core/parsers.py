@@ -40,11 +40,15 @@ _IMAGE_PRODUCT_MAP = {
 
 _SEMVER_PREFIX_RE = re.compile(r"^[~^=v]+")
 _VERSION_RE = re.compile(r"(\d+(?:\.\d+){0,2})")
-_FROM_RE = re.compile(r"^\s*FROM\s+([^\s]+)(?:\s+AS\s+([^\s]+))?", re.IGNORECASE)
+_FROM_RE = re.compile(
+    r"^\s*FROM\s+(?:--platform=\S+\s+)?([^\s]+)(?:\s+AS\s+([^\s]+))?",
+    re.IGNORECASE,
+)
 
 
 def parse_requirements_txt(content: str) -> list[ParsedDependency]:
     dependencies: list[ParsedDependency] = []
+    seen: set[tuple[str, str]] = set()
     for raw_line in content.splitlines():
         line = raw_line.split("#", 1)[0].strip()
         if not line or line.startswith(("-", "--")):
@@ -67,6 +71,11 @@ def parse_requirements_txt(content: str) -> list[ParsedDependency]:
                 if match:
                     exact_version = match.group(1)
                     break
+
+        pkg_key = (req.name.lower(), exact_version or "")
+        if pkg_key in seen:
+            continue
+        seen.add(pkg_key)
 
         dependencies.append(
             ParsedDependency(
@@ -97,10 +106,19 @@ def parse_package_json(content: str) -> list[ParsedDependency]:
 
     dependencies: list[ParsedDependency] = []
     for name, ver_spec in merged.items():
-        cleaned = _SEMVER_PREFIX_RE.sub("", ver_spec)
-        m = _VERSION_RE.search(cleaned)
-        version = m.group(1) if m else None
+        lower_spec = ver_spec.lower()
+        if lower_spec.startswith(("file:", "workspace:", "git+", "http://", "https://", "link:")):
+            continue
+
         is_exact = bool(re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?", ver_spec))
+        if lower_spec in {"*", "latest", "x", ""}:
+            version = None
+            is_exact = False
+        else:
+            cleaned = _SEMVER_PREFIX_RE.sub("", ver_spec)
+            m = _VERSION_RE.search(cleaned)
+            version = m.group(1) if m else None
+
         dependencies.append(
             ParsedDependency(
                 ecosystem="npm",
@@ -128,16 +146,30 @@ def _extract_cycle(product: str, tag: str) -> str | None:
 
 def parse_dockerfile(content: str) -> list[ParsedBaseImage]:
     images: list[ParsedBaseImage] = []
+    aliases: set[str] = set()
+
     for line in content.splitlines():
         match = _FROM_RE.match(line)
         if not match:
             continue
         image_ref = match.group(1).strip()
-        if ":" in image_ref.rsplit("/", 1)[-1]:
-            repo_part, tag = image_ref.rsplit(":", 1)
+        stage_alias = match.group(2).strip().lower() if match.group(2) else None
+        ref_lower = image_ref.lower()
+
+        # Multi-stage builds can reference an earlier alias or scratch; skip those from EOL checks.
+        if ref_lower == "scratch" or ref_lower in aliases or ref_lower.startswith("$"):
+            if stage_alias:
+                aliases.add(stage_alias)
+            continue
+        if stage_alias:
+            aliases.add(stage_alias)
+
+        no_digest = image_ref.split("@", 1)[0]
+        if ":" in no_digest.rsplit("/", 1)[-1]:
+            repo_part, tag = no_digest.rsplit(":", 1)
             is_latest = tag.lower() == "latest"
         else:
-            repo_part = image_ref
+            repo_part = no_digest
             tag = "latest"
             is_latest = True
         short = repo_part.rsplit("/", 1)[-1].lower()
