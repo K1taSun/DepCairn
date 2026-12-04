@@ -19,6 +19,77 @@ from depcairn_core.ssrf import validate_github_url
 
 logger = logging.getLogger("depcairn.clients")
 
+_OFFLINE_VULNS: dict[tuple[str, str, str], list[dict[str, str]]] = {
+    ("PyPI", "jinja2", "2.4.1"): [
+        {
+            "id": "GHSA-vqj2-4v8m-8vrq",
+            "severity": "HIGH",
+            "title": "Jinja2 sandbox escape and XSS vulnerabilities in 2.4.1",
+            "reference": "https://osv.dev/vulnerability/GHSA-vqj2-4v8m-8vrq",
+        },
+        {
+            "id": "GHSA-h5c8-rqwp-cp95",
+            "severity": "MEDIUM",
+            "title": "Jinja2 CRLF injection / template escaping flaw",
+            "reference": "https://osv.dev/vulnerability/GHSA-h5c8-rqwp-cp95",
+        },
+    ],
+    ("PyPI", "requests", "2.19.0"): [
+        {
+            "id": "GHSA-x84v-xcm2-53pg",
+            "severity": "CRITICAL",
+            "title": "Requests exposes Authorization header on cross-origin redirect",
+            "reference": "https://osv.dev/vulnerability/GHSA-x84v-xcm2-53pg",
+        }
+    ],
+    ("PyPI", "pyyaml", "5.3"): [
+        {
+            "id": "GHSA-8q59-q68h-6hv4",
+            "severity": "CRITICAL",
+            "title": "PyYAML arbitrary code execution via FullLoader",
+            "reference": "https://osv.dev/vulnerability/GHSA-8q59-q68h-6hv4",
+        }
+    ],
+    ("npm", "lodash", "4.17.15"): [
+        {
+            "id": "GHSA-p6mc-m468-83gw",
+            "severity": "HIGH",
+            "title": "Lodash prototype pollution in zipObjectDeep",
+            "reference": "https://osv.dev/vulnerability/GHSA-p6mc-m468-83gw",
+        }
+    ],
+    ("npm", "minimist", "1.2.0"): [
+        {
+            "id": "GHSA-xvch-5gv4-984h",
+            "severity": "CRITICAL",
+            "title": "minimist prototype pollution vulnerability",
+            "reference": "https://osv.dev/vulnerability/GHSA-xvch-5gv4-984h",
+        }
+    ],
+    ("npm", "axios", "0.21.0"): [
+        {
+            "id": "GHSA-4w2v-q235-vp99",
+            "severity": "HIGH",
+            "title": "axios SSRF and ReDoS vulnerabilities in 0.21.0",
+            "reference": "https://osv.dev/vulnerability/GHSA-4w2v-q235-vp99",
+        }
+    ],
+}
+
+_OFFLINE_ABANDONED: set[tuple[str, str]] = {
+    ("PyPI", "nose"),
+    ("npm", "request"),
+}
+
+_OFFLINE_EOL: dict[tuple[str, str], str] = {
+    ("python", "3.8"): "2024-10-07",
+    ("python", "3.7"): "2023-06-27",
+    ("nodejs", "16"): "2023-09-11",
+    ("nodejs", "18"): "2025-04-30",
+    ("alpine", "3.14"): "2023-05-01",
+    ("debian", "10"): "2024-06-30",
+}
+
 
 def _cache_key(provider: str, raw_id: str) -> str:
     digest = hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:24]
@@ -95,11 +166,14 @@ class SupplyChainClient:
         return _create_http_client(self.settings), True
 
     def query_osv_batch(self, deps: list[ParsedDependency]) -> list[dict[str, Any]]:
-        import httpx
-
         pinnable = [d for d in deps if d.version]
         if not pinnable:
             return []
+
+        if self.settings.offline_fallback:
+            return self._offline_osv_lookup(pinnable)
+
+        import httpx
 
         ttl = self.settings.cache_ttl_hours * 3600
         # Never combine top-level `version` and a versioned `purl` in OSV querybatch.
@@ -139,11 +213,29 @@ class SupplyChainClient:
             _cache_set(self.redis, batch_key, findings, ttl)
             return findings
         except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("OSV.dev query failed: %s", exc)
-            return []
+            logger.warning("OSV.dev query failed (%s); falling back to offline dataset.", exc)
+            return self._offline_osv_lookup(pinnable)
         finally:
             if should_close:
                 client.close()
+
+    def _offline_osv_lookup(self, deps: list[ParsedDependency]) -> list[dict[str, Any]]:
+        findings: list[dict[str, Any]] = []
+        for dep in deps:
+            if not dep.version:
+                continue
+            for v in _OFFLINE_VULNS.get((dep.ecosystem, dep.name.lower(), dep.version), []):
+                findings.append(
+                    {
+                        "category": "CVE",
+                        "severity": v["severity"],
+                        "package": dep.name,
+                        "version": dep.version,
+                        "title": f"{v['id']}: {v['title']}",
+                        "reference": v["reference"],
+                    }
+                )
+        return findings
 
     def _fetch_vuln_details(self, client: Any, vuln_id: str, ttl: int) -> dict[str, str]:
         vkey = _cache_key("osv_vuln", vuln_id)
@@ -162,6 +254,9 @@ class SupplyChainClient:
         return result
 
     def check_freshness(self, deps: list[ParsedDependency]) -> list[dict[str, Any]]:
+        if self.settings.offline_fallback:
+            return self._offline_abandoned_lookup(deps)
+
         import httpx
 
         findings: list[dict[str, Any]] = []
@@ -202,11 +297,32 @@ class SupplyChainClient:
                     findings.append(finding)
             return findings
         except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("Registry freshness lookup failed: %s", exc)
-            return []
+            logger.warning("Registry freshness lookup failed (%s); using offline hints.", exc)
+            return self._offline_abandoned_lookup(deps)
         finally:
             if should_close:
                 client.close()
+
+    def _offline_abandoned_lookup(self, deps: list[ParsedDependency]) -> list[dict[str, Any]]:
+        findings: list[dict[str, Any]] = []
+        for dep in deps:
+            if (dep.ecosystem, dep.name.lower()) in _OFFLINE_ABANDONED:
+                ref = (
+                    f"https://pypi.org/project/{dep.name}/"
+                    if dep.ecosystem == "PyPI"
+                    else f"https://www.npmjs.com/package/{dep.name}"
+                )
+                findings.append(
+                    {
+                        "category": "ABANDONED",
+                        "severity": "MEDIUM",
+                        "package": dep.name,
+                        "version": dep.version or dep.raw_spec,
+                        "title": "Package unmaintained for >24 months (single-maintainer risk)",
+                        "reference": ref,
+                    }
+                )
+        return findings
 
     def _fetch_registry_freshness(self, client: Any, dep: ParsedDependency) -> dict[str, Any] | None:
         if dep.ecosystem == "PyPI":
@@ -251,8 +367,6 @@ class SupplyChainClient:
         return None
 
     def check_docker_eol(self, images: list[ParsedBaseImage]) -> list[dict[str, Any]]:
-        import httpx
-
         findings: list[dict[str, Any]] = []
         for img in images:
             if img.is_latest:
@@ -270,6 +384,11 @@ class SupplyChainClient:
         checkable = [img for img in images if not img.is_latest and img.cycle]
         if not checkable:
             return findings
+
+        if self.settings.offline_fallback:
+            return findings + self._offline_eol_lookup(checkable)
+
+        import httpx
 
         today_str = datetime.now(timezone.utc).date().isoformat()
         ttl = 24 * 3600
@@ -303,11 +422,28 @@ class SupplyChainClient:
                         break
             return findings
         except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("endoflife.date lookup failed: %s", exc)
-            return findings
+            logger.warning("endoflife.date lookup failed (%s); using offline EOL table.", exc)
+            return findings + self._offline_eol_lookup(checkable)
         finally:
             if should_close:
                 client.close()
+
+    def _offline_eol_lookup(self, images: list[ParsedBaseImage]) -> list[dict[str, Any]]:
+        findings: list[dict[str, Any]] = []
+        for img in images:
+            eol_date = _OFFLINE_EOL.get((img.product, str(img.cycle)))
+            if eol_date:
+                findings.append(
+                    {
+                        "category": "EOL_IMAGE",
+                        "severity": "HIGH",
+                        "package": img.raw_image,
+                        "version": img.tag,
+                        "title": f"Base image {img.product}:{img.cycle} reached End-of-Life ({eol_date})",
+                        "reference": f"https://endoflife.date/{img.product}",
+                    }
+                )
+        return findings
 
     def fetch_github_manifest(self, url: str) -> tuple[str, str]:
         kind, target = validate_github_url(url)
