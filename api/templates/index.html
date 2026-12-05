@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="kpi-grid">
+  <div class="kpi-card">
+    <span class="kpi-label">Monitored Projects</span>
+    <strong class="kpi-value">{{ metrics.projects_total }}</strong>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Avg Health Score</span>
+    <strong class="kpi-value">{{ metrics.avg_health_score }}</strong>
+  </div>
+  <div class="kpi-card kpi-danger">
+    <span class="kpi-label">Critical CVEs</span>
+    <strong class="kpi-value">{{ metrics.critical_cves_total }}</strong>
+  </div>
+  <div class="kpi-card kpi-warn">
+    <span class="kpi-label">EOL Base Images</span>
+    <strong class="kpi-value">{{ metrics.eol_images_total }}</strong>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Queue / Worker HB</span>
+    <strong class="kpi-value">{{ telemetry.queue_length }} / {{ telemetry.worker_heartbeat_age_sec }}s</strong>
+  </div>
+</section>
+
+<section class="panel-grid">
+  <div class="card">
+    <div class="card-header">
+      <h2>Add Project to Scan</h2>
+      <button type="button" id="demoSeedBtn" class="btn btn-amber">Run Demo Scan (3 Samples)</button>
+    </div>
+    <form id="projectForm" class="form-stack">
+      <div class="form-row">
+        <label>
+          <span>Project Name</span>
+          <input type="text" name="name" id="projName" placeholder="e.g. my-fastapi-service" required>
+        </label>
+        <label>
+          <span>Source Type</span>
+          <select name="source_type" id="sourceType">
+            <option value="requirements">requirements.txt (Python / PyPI)</option>
+            <option value="package_json">package.json (Node.js / npm)</option>
+            <option value="dockerfile">Dockerfile (Base Image EOL)</option>
+            <option value="github">Public GitHub URL</option>
+          </select>
+        </label>
+      </div>
+
+      <label id="githubUrlWrap" class="hidden">
+        <span>GitHub Repository or Raw File URL (https://github.com/...)</span>
+        <input type="url" name="github_url" id="githubUrl" placeholder="https://github.com/pallets/flask">
+      </label>
+
+      <label id="manifestWrap">
+        <span>Manifest / Dockerfile Content</span>
+        <textarea name="manifest" id="manifestText" rows="6" placeholder="jinja2==2.4.1&#10;requests==2.19.0"></textarea>
+      </label>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Queue Scan</button>
+        <span id="formStatus" class="status-msg" role="status"></span>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <h2>Health Score Distribution</h2>
+      <button type="button" id="refreshBtn" class="btn btn-ghost">Refresh</button>
+    </div>
+    <p class="muted">
+      Scores start at <strong>100</strong>: Critical CVE (-25), High CVE (-12), EOL Base Image (-10), Abandoned Package (-5), Medium CVE (-4), Unpinned / :latest (-3).
+    </p>
+    <div class="score-bars">
+      {% for p in projects[:6] %}
+      <div class="bar-row">
+        <span class="bar-name">{{ p.name }}</span>
+        <div class="bar-track">
+          <div class="bar-fill {% if p.health_score is not none and p.health_score >= 75 %}fill-good{% elif p.health_score is not none and p.health_score >= 50 %}fill-warn{% else %}fill-bad{% endif %}"
+               style="width: {{ p.health_score if p.health_score is not none else 0 }}%;"></div>
+        </div>
+        <span class="bar-val">{{ p.health_score if p.health_score is not none else "..." }}</span>
+      </div>
+      {% else %}
+      <p class="muted">No scans yet. Click <strong>Run Demo Scan</strong> or paste a manifest.</p>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Monitored Projects</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Project</th>
+          <th>Source</th>
+          <th>Status</th>
+          <th>Health Score</th>
+          <th>Critical</th>
+          <th>High</th>
+          <th>EOL</th>
+          <th>Abandoned</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in projects %}
+        <tr>
+          <td><a href="/projects/{{ p.id }}" class="row-link">{{ p.name }}</a></td>
+          <td><span class="badge badge-neutral">{{ p.source_type }}</span></td>
+          <td><span class="badge badge-status-{{ (p.latest_status or 'queued')|lower }}">{{ p.latest_status or 'QUEUED' }}</span></td>
+          <td>
+            {% if p.health_score is not none %}
+              <strong>{{ p.health_score }}/100</strong> ({{ p.grade }})
+            {% else %}
+              <span class="muted">Pending...</span>
+            {% endif %}
+          </td>
+          <td><span class="{% if p.critical_cnt %}text-danger{% endif %}">{{ p.critical_cnt or 0 }}</span></td>
+          <td>{{ p.high_cnt or 0 }}</td>
+          <td>{{ p.eol_cnt or 0 }}</td>
+          <td>{{ p.abandoned_cnt or 0 }}</td>
+          <td class="actions-cell">
+            <button type="button" class="btn btn-sm btn-ghost" onclick="rescanProject({{ p.id }})">Rescan</button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="deleteProject({{ p.id }})">Delete</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="9" class="muted center">No projects registered yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+const sourceSelect = document.getElementById("sourceType");
+const githubWrap = document.getElementById("githubUrlWrap");
+const manifestWrap = document.getElementById("manifestWrap");
+const statusEl = document.getElementById("formStatus");
+
+sourceSelect.addEventListener("change", () => {
+  const isGh = sourceSelect.value === "github";
+  githubWrap.classList.toggle("hidden", !isGh);
+  manifestWrap.classList.toggle("hidden", isGh);
+});
+
+document.getElementById("projectForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  statusEl.textContent = "Submitting...";
+  const payload = {
+    name: document.getElementById("projName").value,
+    source_type: sourceSelect.value,
+    manifest: document.getElementById("manifestText").value,
+    github_url: document.getElementById("githubUrl").value,
+  };
+  const res = await fetch("/api/projects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (res.ok) {
+    statusEl.textContent = "Queued! Reloading...";
+    setTimeout(() => location.reload(), 900);
+  } else {
+    const err = await res.json().catch(() => ({ detail: "Request failed" }));
+    statusEl.textContent = "Error: " + (err.detail || res.status);
+  }
+});
+
+document.getElementById("demoSeedBtn").addEventListener("click", async () => {
+  statusEl.textContent = "Seeding 3 demo projects...";
+  const res = await fetch("/api/demo/seed", { method: "POST" });
+  if (res.ok) {
+    setTimeout(() => location.reload(), 1200);
+  }
+});
+
+document.getElementById("refreshBtn").addEventListener("click", () => location.reload());
+
+async function rescanProject(id) {
+  await fetch(`/api/projects/${id}/scan`, { method: "POST" });
+  setTimeout(() => location.reload(), 900);
+}
+
+async function deleteProject(id) {
+  await fetch(`/api/projects/${id}`, { method: "DELETE" });
+  location.reload();
+}
+
+const hasPending = {{ "true" if projects | selectattr("latest_status", "in", ["QUEUED", "RUNNING"]) | list | length > 0 else "false" }};
+if (hasPending) {
+  setTimeout(() => location.reload(), 2500);
+}
+</script>
+{% endblock %}
