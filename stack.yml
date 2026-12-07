@@ -1,0 +1,217 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - target: 80
+        published: 80
+        mode: ingress
+    configs:
+      - source: nginx_conf
+        target: /etc/nginx/nginx.conf
+    networks:
+      - frontend
+      - backend
+      - monitoring
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          memory: 64M
+
+  api:
+    image: ghcr.io/depcairn/depcairn-api:1.0.0
+    environment:
+      DATABASE_URL: postgresql://depcairn:depcairn@postgres:5432/depcairn
+      REDIS_URL: redis://redis:6379/0
+      DEPCAIRN_CACHE_TTL_HOURS: "6"
+      DEPCAIRN_OFFLINE_FALLBACK: "false"
+    secrets:
+      - db_password
+    networks:
+      - backend
+      - monitoring
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          memory: 192M
+
+  worker:
+    image: ghcr.io/depcairn/depcairn-worker:1.0.0
+    environment:
+      DATABASE_URL: postgresql://depcairn:depcairn@postgres:5432/depcairn
+      REDIS_URL: redis://redis:6379/0
+      DEPCAIRN_CACHE_TTL_HOURS: "6"
+      DEPCAIRN_OFFLINE_FALLBACK: "false"
+    secrets:
+      - db_password
+    networks:
+      - backend
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          memory: 192M
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend
+      - monitoring
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+      resources:
+        limits:
+          memory: 96M
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: depcairn
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_DB: depcairn
+    secrets:
+      - db_password
+    configs:
+      - source: db_init_sql
+        target: /docker-entrypoint-initdb.d/init.sql
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - backend
+      - monitoring
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+      resources:
+        limits:
+          memory: 256M
+
+  zabbix-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD_FILE: /run/secrets/zabbix_db_password
+      POSTGRES_DB: zabbix
+    secrets:
+      - zabbix_db_password
+    volumes:
+      - zabbix_pg_data:/var/lib/postgresql/data
+    networks:
+      - monitoring
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+      resources:
+        limits:
+          memory: 256M
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0-latest
+    environment:
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD_FILE: /run/secrets/zabbix_db_password
+      POSTGRES_DB: zabbix
+    secrets:
+      - zabbix_db_password
+    networks:
+      - monitoring
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 256M
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+    ports:
+      - target: 8080
+        published: 8080
+        mode: ingress
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD_FILE: /run/secrets/zabbix_db_password
+      POSTGRES_DB: zabbix
+      PHP_TZ: Europe/Warsaw
+    secrets:
+      - zabbix_db_password
+    networks:
+      - monitoring
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 192M
+
+  zabbix-agent2:
+    image: zabbix/zabbix-agent2:alpine-7.0-latest
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_HOSTNAME: DepCairn-Docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - monitoring
+    deploy:
+      mode: global
+      resources:
+        limits:
+          memory: 128M
+
+  zabbix-init:
+    image: ghcr.io/depcairn/depcairn-zabbix-init:1.0.0
+    environment:
+      ZABBIX_API_URL: http://zabbix-web:8080/api_jsonrpc.php
+      ZABBIX_ADMIN_USER: Admin
+      ZABBIX_ADMIN_PASSWORD: zabbix
+    networks:
+      - monitoring
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        max_attempts: 5
+
+networks:
+  frontend:
+    driver: overlay
+    attachable: true
+  backend:
+    driver: overlay
+    attachable: true
+  monitoring:
+    driver: overlay
+    attachable: true
+
+volumes:
+  pg_data:
+  redis_data:
+  zabbix_pg_data:
+
+configs:
+  nginx_conf:
+    file: ./nginx/nginx.conf
+  db_init_sql:
+    file: ./db/init.sql
+
+secrets:
+  db_password:
+    external: true
+  zabbix_db_password:
+    external: true
