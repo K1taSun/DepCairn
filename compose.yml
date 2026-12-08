@@ -20,6 +20,14 @@ services:
       - frontend
       - backend
       - monitoring
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
+    pids_limit: 128
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -33,11 +41,16 @@ services:
       dockerfile: api/Dockerfile
     container_name: depcairn-api
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       DEPCAIRN_CACHE_TTL_HOURS: ${DEPCAIRN_CACHE_TTL_HOURS:-6}
       DEPCAIRN_OFFLINE_FALLBACK: ${DEPCAIRN_OFFLINE_FALLBACK:-false}
+      DEPCAIRN_API_KEY: ${DEPCAIRN_API_KEY:-}
+      DEPCAIRN_ENABLE_DOCS: ${DEPCAIRN_ENABLE_DOCS:-false}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     depends_on:
       postgres:
@@ -52,7 +65,11 @@ services:
       start_period: 10s
     networks:
       - backend
+      - data_internal
       - monitoring
+    cap_drop:
+      - ALL
+    pids_limit: 128
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -66,9 +83,12 @@ services:
       dockerfile: worker/Dockerfile
     container_name: depcairn-worker
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       DEPCAIRN_CACHE_TTL_HOURS: ${DEPCAIRN_CACHE_TTL_HOURS:-6}
       DEPCAIRN_OFFLINE_FALLBACK: ${DEPCAIRN_OFFLINE_FALLBACK:-false}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
@@ -85,6 +105,10 @@ services:
       start_period: 15s
     networks:
       - backend
+      - data_internal
+    cap_drop:
+      - ALL
+    pids_limit: 128
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -96,7 +120,10 @@ services:
     image: redis:7-alpine
     container_name: depcairn-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     healthcheck:
@@ -105,8 +132,13 @@ services:
       timeout: 3s
       retries: 5
     networks:
-      - backend
-      - monitoring
+      - data_internal
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+    pids_limit: 64
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -132,8 +164,7 @@ services:
       retries: 5
       start_period: 10s
     networks:
-      - backend
-      - monitoring
+      - data_internal
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -186,6 +217,7 @@ services:
       start_period: 40s
     networks:
       - monitoring
+      - data_internal
     deploy:
       resources:
         limits:
@@ -227,6 +259,9 @@ services:
     container_name: depcairn-zabbix-agent2
     restart: unless-stopped
     user: root
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
     environment:
       ZBX_SERVER_HOST: zabbix-server
       ZBX_HOSTNAME: DepCairn-Docker
@@ -243,6 +278,10 @@ services:
       start_period: 15s
     networks:
       - monitoring
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     deploy:
       resources:
         limits:
@@ -254,6 +293,9 @@ services:
       dockerfile: zabbix/Dockerfile
     container_name: depcairn-zabbix-init
     restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
     environment:
       ZABBIX_API_URL: http://zabbix-web:8080/api_jsonrpc.php
       ZABBIX_ADMIN_USER: ${ZABBIX_ADMIN_USER:-Admin}
@@ -267,6 +309,9 @@ services:
         condition: service_healthy
     networks:
       - monitoring
+    cap_drop:
+      - ALL
+    pids_limit: 64
     security_opt:
       - no-new-privileges:true
 
@@ -275,6 +320,9 @@ networks:
     driver: bridge
   backend:
     driver: bridge
+  data_internal:
+    driver: bridge
+    internal: true
   monitoring:
     driver: bridge
 
