@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }} — DepCairn{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="/">&larr; Back to Dashboard</a>
+</div>
+
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h2>{{ project.name }}</h2>
+      <p class="muted">
+        Type: <strong>{{ project.source_type }}</strong>
+        {% if project.source_ref %} &bull; Source: <code>{{ project.source_ref }}</code>{% endif %}
+      </p>
+    </div>
+    <div class="score-pill">
+      {% if latest_scan and latest_scan.health_score is not none %}
+        <span>Health Score:</span>
+        <strong>{{ latest_scan.health_score }}/100 ({{ grade }})</strong>
+      {% else %}
+        <span>Status: {{ latest_scan.status if latest_scan else "QUEUED" }}</span>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Findings ({{ findings|length }})</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Severity</th>
+          <th>Category</th>
+          <th>Package / Image</th>
+          <th>Version</th>
+          <th>Description</th>
+          <th>Reference</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in findings %}
+        <tr>
+          <td><span class="badge badge-sev-{{ f.severity|lower }}">{{ f.severity }}</span></td>
+          <td>{{ f.category }}</td>
+          <td><code>{{ f.package }}</code></td>
+          <td><code>{{ f.version or "-" }}</code></td>
+          <td>{{ f.title }}</td>
+          <td>
+            {% if f.reference %}
+              <a href="{{ f.reference }}" target="_blank" rel="noopener">Advisory &rarr;</a>
+            {% else %}
+              -
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="muted center">No findings recorded for the latest scan.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Scan History</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Scan ID</th>
+          <th>Status</th>
+          <th>Health Score</th>
+          <th>Critical</th>
+          <th>High</th>
+          <th>EOL</th>
+          <th>Finished</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in scans %}
+        <tr>
+          <td>#{{ s.id }}</td>
+          <td>{{ s.status }}</td>
+          <td>{{ s.health_score if s.health_score is not none else "-" }}</td>
+          <td>{{ s.critical_cnt }}</td>
+          <td>{{ s.high_cnt }}</td>
+          <td>{{ s.eol_cnt }}</td>
+          <td>{{ s.finished_at or "In progress" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

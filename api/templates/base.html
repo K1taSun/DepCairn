@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}DepCairn — Supply Chain Risk Monitor{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">DC</span>
+        <span>DepCairn</span>
+        <span class="brand-tag">Supply Chain &amp; Container Risk</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Dashboard</a>
+        <a href="/metrics" target="_blank" rel="noopener">/metrics</a>
+        <a href="/health" target="_blank" rel="noopener">/health</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer container">
+    <span>DepCairn v1.0 &bull; Self-Hosted OSV.dev + PyPI + npm + endoflife.date + Zabbix 7.0 LTS</span>
+  </footer>
+</body>
+</html>
