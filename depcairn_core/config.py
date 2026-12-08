@@ -32,8 +32,8 @@ class Settings:
     github_token: str
     max_manifest_packages: int
     http_timeout_sec: float
-    api_key: str
-    enable_docs: bool
+    api_key: str = ""
+    enable_docs: bool = False
 
 
 def _build_database_url() -> str:

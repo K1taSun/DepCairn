@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+<div id="dashboardRoot" data-has-pending="{{ 'true' if projects | selectattr('latest_status', 'in', ['QUEUED', 'RUNNING']) | list | length > 0 else 'false' }}">
 <section class="kpi-grid">
   <div class="kpi-card">
     <span class="kpi-label">Monitored Projects</span>
@@ -125,8 +126,8 @@
           <td>{{ p.eol_cnt or 0 }}</td>
           <td>{{ p.abandoned_cnt or 0 }}</td>
           <td class="actions-cell">
-            <button type="button" class="btn btn-sm btn-ghost" onclick="rescanProject({{ p.id }})">Rescan</button>
-            <button type="button" class="btn btn-sm btn-danger" onclick="deleteProject({{ p.id }})">Delete</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-rescan-id="{{ p.id }}">Rescan</button>
+            <button type="button" class="btn btn-sm btn-danger" data-delete-id="{{ p.id }}">Delete</button>
           </td>
         </tr>
         {% else %}
@@ -139,64 +140,6 @@
   </div>
 </section>
 
-<script>
-const sourceSelect = document.getElementById("sourceType");
-const githubWrap = document.getElementById("githubUrlWrap");
-const manifestWrap = document.getElementById("manifestWrap");
-const statusEl = document.getElementById("formStatus");
-
-sourceSelect.addEventListener("change", () => {
-  const isGh = sourceSelect.value === "github";
-  githubWrap.classList.toggle("hidden", !isGh);
-  manifestWrap.classList.toggle("hidden", isGh);
-});
-
-document.getElementById("projectForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  statusEl.textContent = "Submitting...";
-  const payload = {
-    name: document.getElementById("projName").value,
-    source_type: sourceSelect.value,
-    manifest: document.getElementById("manifestText").value,
-    github_url: document.getElementById("githubUrl").value,
-  };
-  const res = await fetch("/api/projects", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (res.ok) {
-    statusEl.textContent = "Queued! Reloading...";
-    setTimeout(() => location.reload(), 900);
-  } else {
-    const err = await res.json().catch(() => ({ detail: "Request failed" }));
-    statusEl.textContent = "Error: " + (err.detail || res.status);
-  }
-});
-
-document.getElementById("demoSeedBtn").addEventListener("click", async () => {
-  statusEl.textContent = "Seeding 3 demo projects...";
-  const res = await fetch("/api/demo/seed", { method: "POST" });
-  if (res.ok) {
-    setTimeout(() => location.reload(), 1200);
-  }
-});
-
-document.getElementById("refreshBtn").addEventListener("click", () => location.reload());
-
-async function rescanProject(id) {
-  await fetch(`/api/projects/${id}/scan`, { method: "POST" });
-  setTimeout(() => location.reload(), 900);
-}
-
-async function deleteProject(id) {
-  await fetch(`/api/projects/${id}`, { method: "DELETE" });
-  location.reload();
-}
-
-const hasPending = {{ "true" if projects | selectattr("latest_status", "in", ["QUEUED", "RUNNING"]) | list | length > 0 else "false" }};
-if (hasPending) {
-  setTimeout(() => location.reload(), 2500);
-}
-</script>
+</div>
+<script src="/static/app.js" defer></script>
 {% endblock %}
