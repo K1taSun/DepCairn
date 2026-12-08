@@ -209,7 +209,14 @@ def main() -> None:
                 "type": 18,
                 "master_itemid": master_id,
                 "value_type": val_type,
-                "preprocessing": [{"type": 12, "params": json_path}],
+                "preprocessing": [
+                    {
+                        "type": 12,
+                        "params": json_path,
+                        "error_handler": 0,
+                        "error_handler_params": "",
+                    }
+                ],
             },
         )
 
