@@ -15,9 +15,10 @@ from depcairn_core.parsers import (
     parse_requirements_txt,
 )
 from depcairn_core.scoring import calculate_health_score
-from depcairn_core.ssrf import validate_github_url
+from depcairn_core.ssrf import sanitize_reference_url, validate_github_url, verify_public_dns
 
 logger = logging.getLogger("depcairn.clients")
+MAX_REMOTE_MANIFEST_BYTES = 512_000
 
 _OFFLINE_VULNS: dict[tuple[str, str, str], list[dict[str, str]]] = {
     ("PyPI", "jinja2", "2.4.1"): [
@@ -207,7 +208,7 @@ class SupplyChainClient:
                             "package": dep.name,
                             "version": dep.version or "*",
                             "title": f"{vuln_id}: {details['summary']}",
-                            "reference": f"https://osv.dev/vulnerability/{vuln_id}",
+                            "reference": sanitize_reference_url(f"https://osv.dev/vulnerability/{vuln_id}"),
                         }
                     )
             _cache_set(self.redis, batch_key, findings, ttl)
@@ -285,7 +286,7 @@ class SupplyChainClient:
                     "package": dep.name,
                     "version": dep.version or dep.raw_spec,
                     "title": f"Package unmaintained for ~{int(months_stale)} months (maintainers: {maintainers})",
-                    "reference": info["url"],
+                    "reference": sanitize_reference_url(info["url"]),
                 }
                 _cache_set(
                     self.redis,
@@ -450,14 +451,19 @@ class SupplyChainClient:
         client, should_close = self._get_http()
         try:
             if kind == "raw":
+                verify_public_dns("raw.githubusercontent.com")
                 resp = client.get(target)
                 resp.raise_for_status()
+                if len(resp.content) > MAX_REMOTE_MANIFEST_BYTES:
+                    raise ValueError("Remote manifest exceeds 512 KB size limit.")
                 fname = target.rsplit("/", 1)[-1].lower()
                 return self._infer_source_type(fname), resp.text
 
+            verify_public_dns("api.github.com")
             repo_resp = client.get(f"https://api.github.com/repos/{target}")
             repo_resp.raise_for_status()
             branch = repo_resp.json().get("default_branch", "main")
+            verify_public_dns("raw.githubusercontent.com")
             for candidate, src_type in (
                 ("requirements.txt", "requirements"),
                 ("package.json", "package_json"),
@@ -466,6 +472,8 @@ class SupplyChainClient:
                 raw_url = f"https://raw.githubusercontent.com/{target}/{branch}/{candidate}"
                 r = client.get(raw_url)
                 if r.status_code == 200 and r.text.strip():
+                    if len(r.content) > MAX_REMOTE_MANIFEST_BYTES:
+                        raise ValueError("Remote manifest exceeds 512 KB size limit.")
                     return src_type, r.text
             raise ValueError("No requirements.txt, package.json, or Dockerfile found in repository root.")
         finally:
