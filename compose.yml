@@ -27,13 +27,13 @@ services:
       - SETGID
       - SETUID
       - NET_BIND_SERVICE
-    pids_limit: 128
     security_opt:
       - no-new-privileges:true
     deploy:
       resources:
         limits:
           memory: 64M
+          pids: 128
 
   api:
     build:
@@ -69,13 +69,13 @@ services:
       - monitoring
     cap_drop:
       - ALL
-    pids_limit: 128
     security_opt:
       - no-new-privileges:true
     deploy:
       resources:
         limits:
           memory: 192M
+          pids: 128
 
   worker:
     build:
@@ -108,13 +108,13 @@ services:
       - data_internal
     cap_drop:
       - ALL
-    pids_limit: 128
     security_opt:
       - no-new-privileges:true
     deploy:
       resources:
         limits:
           memory: 192M
+          pids: 128
 
   redis:
     image: redis:7-alpine
@@ -136,15 +136,17 @@ services:
     cap_drop:
       - ALL
     cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
       - SETGID
       - SETUID
-    pids_limit: 64
     security_opt:
       - no-new-privileges:true
     deploy:
       resources:
         limits:
           memory: 96M
+          pids: 64
 
   postgres:
     image: postgres:16-alpine
@@ -259,7 +261,6 @@ services:
     container_name: depcairn-zabbix-agent2
     restart: unless-stopped
     user: root
-    read_only: true
     tmpfs:
       - /tmp:size=16m
     environment:
@@ -280,6 +281,10 @@ services:
       - monitoring
     cap_drop:
       - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -311,9 +316,13 @@ services:
       - monitoring
     cap_drop:
       - ALL
-    pids_limit: 64
     security_opt:
       - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          pids: 64
 
 networks:
   frontend:
