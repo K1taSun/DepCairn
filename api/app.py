@@ -1,15 +1,17 @@
 from __future__ import annotations
 
+import hmac
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from depcairn_core.clients import SupplyChainClient
 from depcairn_core.config import get_settings
@@ -29,9 +31,36 @@ logger = logging.getLogger("depcairn.api")
 BASE_DIR = Path(__file__).resolve().parent
 SAMPLES_DIR = BASE_DIR.parent / "samples"
 
-app = FastAPI(title="DepCairn", version="1.0.0")
+_settings = get_settings()
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+MAX_UPLOAD_BYTES = 1_048_576
+
+app = FastAPI(
+    title="DepCairn",
+    version="1.0.0",
+    docs_url="/docs" if _settings.enable_docs else None,
+    redoc_url="/redoc" if _settings.enable_docs else None,
+    openapi_url="/openapi.json" if _settings.enable_docs else None,
+)
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(_request: Request, exc: Exception):
+    logger.exception("Unhandled error during request: %s", exc)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+def require_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")) -> None:
+    expected = get_settings().api_key
+    if not expected:
+        return
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing X-API-Key header.",
+        )
 
 
 class ProjectCreatePayload(BaseModel):
@@ -39,6 +68,14 @@ class ProjectCreatePayload(BaseModel):
     source_type: Literal["requirements", "package_json", "dockerfile", "github"]
     manifest: str = Field("", max_length=200_000)
     github_url: str = Field("", max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def _reject_control_chars(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or _CONTROL_CHARS_RE.search(cleaned):
+            raise ValueError("Project name contains invalid control characters or is empty.")
+        return cleaned
 
 
 def _get_redis():
@@ -119,7 +156,7 @@ def project_detail_page(request: Request, project_id: int):
 
 
 @app.post("/api/projects", status_code=status.HTTP_202_ACCEPTED)
-def api_create_project(payload: ProjectCreatePayload):
+def api_create_project(payload: ProjectCreatePayload, _auth: None = Depends(require_api_key)):
     source_type = payload.source_type
     source_ref: str | None = None
     manifest_text = payload.manifest.strip()
@@ -156,13 +193,19 @@ async def api_upload_project(
     name: str = Form(...),
     source_type: Literal["requirements", "package_json", "dockerfile"] = Form(...),
     file: UploadFile = File(...),
+    _auth: None = Depends(require_api_key),
 ):
-    raw = await file.read(1_048_576)
+    cleaned_name = name.strip()
+    if not cleaned_name or _CONTROL_CHARS_RE.search(cleaned_name):
+        raise HTTPException(status_code=400, detail="Invalid project name.")
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 1 MB limit.")
     if not raw.strip():
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
     manifest_text = raw.decode("utf-8", errors="replace")
     project_id, scan_id = create_project_and_scan(
-        name=name.strip(),
+        name=cleaned_name,
         source_type=source_type,
         source_ref=file.filename,
         manifest=manifest_text,
@@ -172,7 +215,7 @@ async def api_upload_project(
 
 
 @app.post("/api/projects/{project_id}/scan", status_code=status.HTTP_202_ACCEPTED)
-def api_rescan_project(project_id: int):
+def api_rescan_project(project_id: int, _auth: None = Depends(require_api_key)):
     scan_id = enqueue_scan_for_project(project_id)
     if scan_id is None:
         raise HTTPException(status_code=404, detail="Project not found")
@@ -181,7 +224,7 @@ def api_rescan_project(project_id: int):
 
 
 @app.post("/api/demo/seed", status_code=status.HTTP_202_ACCEPTED)
-def api_demo_seed():
+def api_demo_seed(_auth: None = Depends(require_api_key)):
     demo_specs = [
         ("Demo Python Service (CVE + EOL)", "requirements", "vulnerable-requirements.txt"),
         ("Demo Node Frontend (npm CVEs)", "package_json", "vulnerable-package.json"),
@@ -205,7 +248,7 @@ def api_demo_seed():
 
 
 @app.delete("/api/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
-def api_delete_project(project_id: int):
+def api_delete_project(project_id: int, _auth: None = Depends(require_api_key)):
     if not delete_project(project_id):
         raise HTTPException(status_code=404, detail="Project not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)

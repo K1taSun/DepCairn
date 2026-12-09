@@ -6,12 +6,19 @@ Self-hosted skaner ryzyka zależności (`requirements.txt`, `package.json`) oraz
 
 | # | Serwis | Obraz / Technologia | Rola |
 |---|---|---|---|
-| 1 | `nginx` | `nginx:1.27-alpine` | Reverse proxy (`:80`), nagłówki bezpieczeństwa, limit uploadu `1m`, rate limiting na `/api/projects`, `/nginx_status` |
-| 2 | `api` | `python:3.12-slim` (FastAPI) | Web UI, REST API, pobieranie manifestów z GitHub (ochrona SSRF), `/health`, `/metrics` |
-| 3 | `worker` | `python:3.12-slim` | Konsument kolejki Redis (`BRPOP`), zapytania OSV.dev / PyPI PEP 691 / npm / endoflife.date, `Health Score`, heartbeat |
-| 4 | `redis` | `redis:7-alpine` | Kolejka `depcairn:scan_queue`, DLQ (`depcairn:dlq`), cache API, klucz żywotności workera (`TTL 45s`) |
-| 5 | `postgres` | `postgres:16-alpine` | Relacyjna historia projektów, skanów i znalezisk (`db/init.sql`) |
+| 1 | `nginx` | `nginx:1.27-alpine` | Reverse proxy (`:80`), ścisłe CSP (`script-src 'self'`), limit uploadu `1m`, rate limiting na `/api/`, ograniczone `/metrics` i `/nginx_status` |
+| 2 | `api` | `python:3.12-slim` (FastAPI) | Web UI, REST API (opcjonalny `X-API-Key`), SSRF/DNS guard dla GitHub, `/health`, `/metrics`, `read_only` + `non-root` |
+| 3 | `worker` | `python:3.12-slim` | Konsument kolejki Redis (`BRPOP`), zapytania OSV.dev / PyPI PEP 691 / npm / endoflife.date, `Health Score`, heartbeat, `read_only` + `non-root` |
+| 4 | `redis` | `redis:7-alpine` | Kolejka `depcairn:scan_queue` z uwierzytelnianiem `--requirepass`, DLQ, cache API, klucz żywotności workera (`TTL 45s`) |
+| 5 | `postgres` | `postgres:16-alpine` | Relacyjna historia projektów, skanów i znalezisk (`db/init.sql`) w izolowanej sieci `data_internal` (`internal: true`) |
 | 6 | `zabbix-*` | Zabbix 7.0 LTS (`PG + Server + Web + Agent2 + zabbix-init`) | Monitoring kontenerów (`docker.sock`), sprawdzanie portów, odczyt `/metrics` przez HTTP Agent i 5 triggerów (jako 1 komponent) |
+
+## Wdrożone zabezpieczenia (Defense in Depth)
+
+- **Sieć i dane:** `postgres` i `redis` działają wyłącznie w sieci `data_internal` (`internal: true`, brak wyjścia do internetu i brak wystawionych portów na hosta); Redis chroniony hasłem (`REDIS_PASSWORD`).
+- **Kontenery:** użytkownik `appuser` (UID `10001`), `read_only: true` z `tmpfs` dla `api`, `worker`, `zabbix-init`, `zabbix-agent2`, `cap_drop: [ALL]`, `no-new-privileges:true` i limity `pids_limit` / RAM.
+- **Warstwa HTTP i aplikacji:** `server_tokens off`, CSP bez `unsafe-inline` dla skryptów (zewnętrzny `/static/app.js`), `X-Frame-Options: DENY`, `Permissions-Policy`, twardy limit uploadu (`413` powyżej 1 MB), opcjonalna ochrona zapisu `DEPCAIRN_API_KEY` (`hmac.compare_digest`), domyślnie wyłączone `/docs`.
+- **Ochrona przed SSRF i XSS:** allowlista `github.com` / `raw.githubusercontent.com` po HTTPS, blokada traversal/query/fragment, weryfikacja publicznego IP po resolucji DNS (`ip.is_global`), limit `512 KB` zdalnego pliku oraz sanitacja linków doradczych `https://`.
 
 ## Uruchomienie (Docker Compose)
 
@@ -28,7 +35,7 @@ Wariant klastrowy dla Docker Swarm znajduje się w `stack.yml` (`docker stack de
 
 ## Testy i weryfikacja
 
-Testy jednostkowe (bez Dockera i sieci):
+Testy jednostkowe i bezpieczeństwa (bez Dockera i sieci):
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py" -v
