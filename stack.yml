@@ -23,14 +23,19 @@ services:
   api:
     image: ghcr.io/depcairn/depcairn-api:1.0.0
     environment:
-      DATABASE_URL: postgresql://depcairn:depcairn@postgres:5432/depcairn
-      REDIS_URL: redis://redis:6379/0
+      POSTGRES_USER: depcairn
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_DB: depcairn
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
       DEPCAIRN_CACHE_TTL_HOURS: "6"
       DEPCAIRN_OFFLINE_FALLBACK: "false"
+      DEPCAIRN_ENABLE_DOCS: "false"
     secrets:
       - db_password
+      - redis_password
     networks:
       - backend
+      - data_internal
       - monitoring
     deploy:
       replicas: 1
@@ -43,14 +48,18 @@ services:
   worker:
     image: ghcr.io/depcairn/depcairn-worker:1.0.0
     environment:
-      DATABASE_URL: postgresql://depcairn:depcairn@postgres:5432/depcairn
-      REDIS_URL: redis://redis:6379/0
+      POSTGRES_USER: depcairn
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_DB: depcairn
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
       DEPCAIRN_CACHE_TTL_HOURS: "6"
       DEPCAIRN_OFFLINE_FALLBACK: "false"
     secrets:
       - db_password
+      - redis_password
     networks:
       - backend
+      - data_internal
     deploy:
       replicas: 2
       restart_policy:
@@ -61,12 +70,13 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$(cat /run/secrets/redis_password)\""]
+    secrets:
+      - redis_password
     volumes:
       - redis_data:/data
     networks:
-      - backend
-      - monitoring
+      - data_internal
     deploy:
       replicas: 1
       placement:
@@ -89,8 +99,7 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
     networks:
-      - backend
-      - monitoring
+      - data_internal
     deploy:
       replicas: 1
       placement:
@@ -130,6 +139,7 @@ services:
       - zabbix_db_password
     networks:
       - monitoring
+      - data_internal
     deploy:
       replicas: 1
       resources:
@@ -195,6 +205,10 @@ networks:
   backend:
     driver: overlay
     attachable: true
+  data_internal:
+    driver: overlay
+    internal: true
+    attachable: true
   monitoring:
     driver: overlay
     attachable: true
@@ -212,6 +226,8 @@ configs:
 
 secrets:
   db_password:
+    external: true
+  redis_password:
     external: true
   zabbix_db_password:
     external: true

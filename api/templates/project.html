@@ -50,8 +50,8 @@
           <td><code>{{ f.version or "-" }}</code></td>
           <td>{{ f.title }}</td>
           <td>
-            {% if f.reference %}
-              <a href="{{ f.reference }}" target="_blank" rel="noopener">Advisory &rarr;</a>
+            {% if f.reference and f.reference.startswith('https://') %}
+              <a href="{{ f.reference }}" target="_blank" rel="noopener noreferrer">Advisory &rarr;</a>
             {% else %}
               -
             {% endif %}
