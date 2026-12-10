@@ -7,7 +7,17 @@ import time
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -206,7 +216,7 @@ def api_create_project(payload: ProjectCreatePayload, _auth: None = Depends(requ
 async def api_upload_project(
     name: str = Form(...),
     source_type: Literal["requirements", "pyproject", "package_json", "dockerfile"] = Form(...),
-    file: UploadFile = File(...),
+    file: UploadFile = File(...),  # noqa: B008
     _auth: None = Depends(require_api_key),
 ):
     cleaned_name = name.strip()

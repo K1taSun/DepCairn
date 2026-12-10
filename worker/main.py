@@ -83,7 +83,7 @@ def main() -> None:
             try:
                 process_scan_job(scan_id, r)
             except (psycopg.Error, ValueError, RuntimeError) as exc:
-                logger.exception("Scan job %s failed: %s", scan_id, exc)
+                logger.exception("Scan job %s failed", scan_id)
                 try:
                     mark_scan_failed(scan_id, str(exc))
                 except psycopg.Error as db_err:

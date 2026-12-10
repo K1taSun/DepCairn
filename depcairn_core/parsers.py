@@ -147,7 +147,7 @@ def parse_package_json(content: str) -> list[ParsedDependency]:
         return []
     data = json.loads(content)
     if not isinstance(data, dict):
-        raise ValueError("package.json root must be a JSON object.")
+        raise ValueError("package.json root must be a JSON object.")  # noqa: TRY004
 
     merged: dict[str, str] = {}
     for section in ("dependencies", "devDependencies"):

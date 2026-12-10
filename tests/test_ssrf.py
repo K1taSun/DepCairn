@@ -35,9 +35,8 @@ class TestSSRFValidation(unittest.TestCase):
             "https://evil.example.com/requirements.txt",
         ]
         for url in bad_urls:
-            with self.subTest(url=url):
-                with self.assertRaises(ValueError):
-                    validate_github_url(url)
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate_github_url(url)
 
 
 if __name__ == "__main__":

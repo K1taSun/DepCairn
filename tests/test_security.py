@@ -31,7 +31,11 @@ from api import app as api_module
 from depcairn_core.clients import SupplyChainClient
 from depcairn_core.config import Settings, get_settings, read_secret_or_env
 from depcairn_core.parsers import ParsedDependency
-from depcairn_core.ssrf import sanitize_reference_url, validate_github_url, verify_public_dns
+from depcairn_core.ssrf import (
+    sanitize_reference_url,
+    validate_github_url,
+    verify_public_dns,
+)
 
 
 class TestSecurityControls(unittest.TestCase):
@@ -46,16 +50,17 @@ class TestSecurityControls(unittest.TestCase):
             "https://github.com\\evil/repo",
         ]
         for url in bad_urls:
-            with self.subTest(url=url):
-                with self.assertRaises(ValueError):
-                    validate_github_url(url)
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                validate_github_url(url)
 
     def test_verify_public_dns_blocks_private_loopback_and_link_local(self):
         for private_ip in ("127.0.0.1", "10.0.0.5", "169.254.169.254", "::1"):
             fake_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (private_ip, 443))]
-            with patch("depcairn_core.ssrf.socket.getaddrinfo", return_value=fake_info):
-                with self.assertRaises(ValueError):
-                    verify_public_dns("github.com")
+            with (
+                patch("depcairn_core.ssrf.socket.getaddrinfo", return_value=fake_info),
+                self.assertRaises(ValueError),
+            ):
+                verify_public_dns("github.com")
 
         public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("140.82.121.4", 443))]
         with patch("depcairn_core.ssrf.socket.getaddrinfo", return_value=public_info):

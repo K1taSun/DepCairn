@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from depcairn_core.config import Settings, get_settings
@@ -16,7 +16,11 @@ from depcairn_core.parsers import (
     parse_requirements_txt,
 )
 from depcairn_core.scoring import calculate_health_score
-from depcairn_core.ssrf import sanitize_reference_url, validate_github_url, verify_public_dns
+from depcairn_core.ssrf import (
+    sanitize_reference_url,
+    validate_github_url,
+    verify_public_dns,
+)
 
 logger = logging.getLogger("depcairn.clients")
 MAX_REMOTE_MANIFEST_BYTES = 512_000
@@ -263,7 +267,7 @@ class SupplyChainClient:
 
         findings: list[dict[str, Any]] = []
         ttl = self.settings.cache_ttl_hours * 2 * 3600
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         client, should_close = self._get_http()
         try:
             for dep in deps[:80]:
@@ -344,7 +348,7 @@ class SupplyChainClient:
             upload_times = [f.get("upload-time") for f in files if f.get("upload-time")]
             if not upload_times:
                 return None
-            latest_dt = max(datetime.fromisoformat(ts.replace("Z", "+00:00")) for ts in upload_times)
+            latest_dt = max(datetime.fromisoformat(ts) for ts in upload_times)
             meta_resp = client.get(f"https://pypi.org/pypi/{dep.name}/json")
             maintainers = 1
             inactive = False
@@ -369,7 +373,7 @@ class SupplyChainClient:
             mod_str = data.get("time", {}).get("modified")
             if not mod_str:
                 return None
-            latest_dt = datetime.fromisoformat(mod_str.replace("Z", "+00:00"))
+            latest_dt = datetime.fromisoformat(mod_str)
             maintainers = len(data.get("maintainers") or []) or 1
             return {
                 "last_release": latest_dt,
@@ -402,7 +406,7 @@ class SupplyChainClient:
 
         import httpx
 
-        today_str = datetime.now(timezone.utc).date().isoformat()
+        today_str = datetime.now(UTC).date().isoformat()
         ttl = 24 * 3600
         client, should_close = self._get_http()
         try:

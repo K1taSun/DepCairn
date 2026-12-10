@@ -28,6 +28,7 @@ if importlib.util.find_spec("httpx") is None:
     sys.modules["httpx"] = fake_httpx
 
 from fastapi import HTTPException
+
 from api import app as api_module
 
 
@@ -48,19 +49,23 @@ class TestApiRoutes(unittest.TestCase):
             source_type="github",
             github_url="http://169.254.169.254/latest/meta-data",
         )
-        with patch.object(api_module, "_safe_redis_or_none", return_value=None):
-            with self.assertRaises(HTTPException) as ctx:
-                api_module.api_create_project(payload)
+        with (
+            patch.object(api_module, "_safe_redis_or_none", return_value=None),
+            self.assertRaises(HTTPException) as ctx,
+        ):
+            api_module.api_create_project(payload)
         self.assertEqual(ctx.exception.status_code, 400)
 
     def test_health_returns_503_when_db_down(self):
-        with patch.object(api_module, "check_db_health", return_value=False):
-            with patch.object(
+        with (
+            patch.object(api_module, "check_db_health", return_value=False),
+            patch.object(
                 api_module,
                 "_read_redis_telemetry",
                 return_value={"redis_ok": True, "queue_length": 0, "worker_heartbeat_age_sec": 3},
-            ):
-                resp = api_module.health()
+            ),
+        ):
+            resp = api_module.health()
         self.assertEqual(resp.status_code, 503)
         body = json.loads(resp.body.decode("utf-8"))
         self.assertEqual(body["healthy_int"], 0)
@@ -77,9 +82,11 @@ class TestApiRoutes(unittest.TestCase):
             "avg_health_score": 62.5,
         }
         fake_tel = {"redis_ok": True, "queue_length": 2, "worker_heartbeat_age_sec": 5}
-        with patch.object(api_module, "get_metrics_snapshot", return_value=fake_db):
-            with patch.object(api_module, "_read_redis_telemetry", return_value=fake_tel):
-                result = api_module.metrics()
+        with (
+            patch.object(api_module, "get_metrics_snapshot", return_value=fake_db),
+            patch.object(api_module, "_read_redis_telemetry", return_value=fake_tel),
+        ):
+            result = api_module.metrics()
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["queue_length"], 2)
         self.assertEqual(result["critical_cves_total"], 4)

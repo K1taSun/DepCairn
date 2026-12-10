@@ -58,7 +58,7 @@ def main() -> None:
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pyproject.toml\"\r\n"
         f"Content-Type: text/plain\r\n\r\n[project]\ndependencies = [\"jinja2==2.4.1\"]\n\r\n"
         f"--{boundary}--\r\n"
-    ).encode("utf-8")
+    ).encode()
     code, up_resp = _req(
         "POST",
         "/api/projects/upload",
