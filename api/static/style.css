@@ -196,4 +196,11 @@ th { background: #f8fafc; color: var(--navy); font-weight: 600; font-size: 0.82r
 .breadcrumb { margin-bottom: 12px; }
 .breadcrumb a { color: var(--teal); text-decoration: none; font-weight: 600; }
 .score-pill { background: #e0f2fe; color: var(--navy); padding: 8px 14px; border-radius: 8px; font-size: 0.95rem; }
+.api-key-input { max-width: 190px; }
+.trend-svg { width: 100%; max-height: 160px; display: block; }
+.trend-grid { stroke: #e2e8f0; stroke-width: 1; }
+.trend-line { fill: none; stroke: var(--teal); stroke-width: 2.5; }
+.trend-dot { fill: var(--navy); stroke: #fff; stroke-width: 1.5; }
+.trend-axis { fill: var(--muted); font-size: 10px; }
+.trend-label { fill: var(--navy); font-size: 10px; font-weight: 700; }
 .footer { padding: 14px 18px 28px; color: var(--muted); font-size: 0.82rem; text-align: center; }

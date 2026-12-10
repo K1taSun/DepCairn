@@ -1,17 +1,17 @@
 # DepCairn
 
-Self-hosted skaner ryzyka zależności (`requirements.txt`, `package.json`) oraz obrazów bazowych `Dockerfile` z asynchroniczną kolejką zadań, bazą historii skanów i monitoringiem wielokontenerowym w Zabbix 7.0 LTS.
+Self-hosted skaner ryzyka zależności (`requirements.txt`, `pyproject.toml`, `package.json`) oraz obrazów bazowych `Dockerfile` z asynchroniczną kolejką zadań, bazą historii skanów i monitoringiem wielokontenerowym w Zabbix 7.0 LTS.
 
 ## Komponenty (6 logicznych komponentów)
 
 | # | Serwis | Obraz / Technologia | Rola |
 |---|---|---|---|
 | 1 | `nginx` | `nginx:1.27-alpine` | Reverse proxy (`:80`), ścisłe CSP (`script-src 'self'`), limit uploadu `1m`, rate limiting na `/api/`, ograniczone `/metrics` i `/nginx_status` |
-| 2 | `api` | `python:3.12-slim` (FastAPI) | Web UI, REST API (opcjonalny `X-API-Key`), SSRF/DNS guard dla GitHub, `/health`, `/metrics`, `read_only` + `non-root` |
+| 2 | `api` | `python:3.12-slim` (FastAPI) | Web UI (upload plików, wykres trendu SVG), REST API (opcjonalny `X-API-Key`), SSRF/DNS guard dla GitHub, `/health`, `/metrics`, `read_only` + `non-root` |
 | 3 | `worker` | `python:3.12-slim` | Konsument kolejki Redis (`BRPOP`), zapytania OSV.dev / PyPI PEP 691 / npm / endoflife.date, `Health Score`, heartbeat, `read_only` + `non-root` |
 | 4 | `redis` | `redis:7-alpine` | Kolejka `depcairn:scan_queue` z uwierzytelnianiem `--requirepass`, DLQ, cache API, klucz żywotności workera (`TTL 45s`) |
 | 5 | `postgres` | `postgres:16-alpine` | Relacyjna historia projektów, skanów i znalezisk (`db/init.sql`) w izolowanej sieci `data_internal` (`internal: true`) |
-| 6 | `zabbix-*` | Zabbix 7.0 LTS (`PG + Server + Web + Agent2 + zabbix-init`) | Monitoring kontenerów (`docker.sock`), sprawdzanie portów, odczyt `/metrics` przez HTTP Agent i 5 triggerów (jako 1 komponent) |
+| 6 | `zabbix-*` | Zabbix 7.0 LTS (`PG + Server + Web + Agent2 + zabbix-init`) | Monitoring kontenerów (`docker.sock`), sprawdzanie portów, odczyt `/metrics` i `/nginx_status` przez HTTP Agent i 5 triggerów (jako 1 komponent) |
 
 ## Wdrożone zabezpieczenia (Defense in Depth)
 
