@@ -65,7 +65,7 @@ def require_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Ke
 
 class ProjectCreatePayload(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
-    source_type: Literal["requirements", "package_json", "dockerfile", "github"]
+    source_type: Literal["requirements", "pyproject", "package_json", "dockerfile", "github"]
     manifest: str = Field("", max_length=200_000)
     github_url: str = Field("", max_length=500)
 
@@ -142,6 +142,18 @@ def project_detail_page(request: Request, project_id: int):
         if latest_scan and latest_scan["health_score"] is not None
         else "-"
     )
+
+    done_scans = [s for s in reversed(scans[:10]) if s.get("health_score") is not None]
+    chart_points: list[dict[str, object]] = []
+    if done_scans:
+        n = len(done_scans)
+        for idx, s in enumerate(done_scans):
+            x = 40 if n == 1 else int(40 + (idx * 520) / (n - 1))
+            score = max(0, min(100, int(s["health_score"])))
+            y = int(110 - (score * 90) / 100)
+            chart_points.append({"x": x, "y": y, "score": score, "scan_id": s["id"]})
+    polyline_points = " ".join(f"{pt['x']},{pt['y']}" for pt in chart_points)
+
     return templates.TemplateResponse(
         request,
         "project.html",
@@ -151,6 +163,8 @@ def project_detail_page(request: Request, project_id: int):
             "latest_scan": latest_scan,
             "findings": detail["findings"],
             "grade": grade,
+            "chart_points": chart_points,
+            "polyline_points": polyline_points,
         },
     )
 
@@ -191,7 +205,7 @@ def api_create_project(payload: ProjectCreatePayload, _auth: None = Depends(requ
 @app.post("/api/projects/upload", status_code=status.HTTP_202_ACCEPTED)
 async def api_upload_project(
     name: str = Form(...),
-    source_type: Literal["requirements", "package_json", "dockerfile"] = Form(...),
+    source_type: Literal["requirements", "pyproject", "package_json", "dockerfile"] = Form(...),
     file: UploadFile = File(...),
     _auth: None = Depends(require_api_key),
 ):

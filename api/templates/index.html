@@ -40,6 +40,7 @@
           <span>Source Type</span>
           <select name="source_type" id="sourceType">
             <option value="requirements">requirements.txt (Python / PyPI)</option>
+            <option value="pyproject">pyproject.toml (Python PEP 621 / Poetry)</option>
             <option value="package_json">package.json (Node.js / npm)</option>
             <option value="dockerfile">Dockerfile (Base Image EOL)</option>
             <option value="github">Public GitHub URL</option>
@@ -52,13 +53,20 @@
         <input type="url" name="github_url" id="githubUrl" placeholder="https://github.com/pallets/flask">
       </label>
 
-      <label id="manifestWrap">
-        <span>Manifest / Dockerfile Content</span>
-        <textarea name="manifest" id="manifestText" rows="6" placeholder="jinja2==2.4.1&#10;requests==2.19.0"></textarea>
-      </label>
+      <div id="manifestWrap" class="form-stack">
+        <label>
+          <span>Upload Manifest File (optional, overrides text below)</span>
+          <input type="file" name="file" id="manifestFile">
+        </label>
+        <label>
+          <span>Or Paste Manifest / Dockerfile Content</span>
+          <textarea name="manifest" id="manifestText" rows="5" placeholder="jinja2==2.4.1&#10;requests==2.19.0"></textarea>
+        </label>
+      </div>
 
       <div class="form-actions">
         <button type="submit" class="btn btn-primary">Queue Scan</button>
+        <input type="password" id="apiKeyInput" class="api-key-input" placeholder="Optional X-API-Key" autocomplete="off">
         <span id="formStatus" class="status-msg" role="status"></span>
       </div>
     </form>
