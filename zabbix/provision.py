@@ -190,6 +190,40 @@ def main() -> None:
         },
     )
 
+    nginx_master_id = ensure_item(
+        api,
+        app_host_id,
+        {
+            "name": "Nginx Stub Status Raw",
+            "key_": "nginx.stub_status.raw",
+            "type": 19,
+            "value_type": 4,
+            "url": "http://nginx/nginx_status",
+            "delay": "20s",
+            "timeout": "5s",
+        },
+    )
+
+    ensure_item(
+        api,
+        app_host_id,
+        {
+            "name": "Nginx Active Connections",
+            "key_": "nginx.active_connections",
+            "type": 18,
+            "master_itemid": nginx_master_id,
+            "value_type": 3,
+            "preprocessing": [
+                {
+                    "type": 5,
+                    "params": "Active connections:\\s+(\\d+)\n\\1",
+                    "error_handler": 0,
+                    "error_handler_params": "",
+                }
+            ],
+        },
+    )
+
     dependent_specs = [
         ("DepCairn Queue Length", "depcairn.queue.length", metrics_master_id, 3, "$.queue_length"),
         ("DepCairn Worker Heartbeat Age (s)", "depcairn.worker.heartbeat_age", metrics_master_id, 3, "$.worker_heartbeat_age_sec"),

@@ -12,6 +12,7 @@ from depcairn_core.parsers import (
     ParsedDependency,
     parse_dockerfile,
     parse_package_json,
+    parse_pyproject_toml,
     parse_requirements_txt,
 )
 from depcairn_core.scoring import calculate_health_score
@@ -265,7 +266,7 @@ class SupplyChainClient:
         now = datetime.now(timezone.utc)
         client, should_close = self._get_http()
         try:
-            for dep in deps[:40]:
+            for dep in deps[:80]:
                 ckey = _cache_key("freshness", f"{dep.ecosystem}:{dep.name}")
                 cached = _cache_get(self.redis, ckey)
                 if cached is not None:
@@ -278,14 +279,20 @@ class SupplyChainClient:
                     continue
                 months_stale = (now - info["last_release"]).days / 30.4
                 maintainers = info["maintainers"]
-                is_abandoned = months_stale > 24 or (months_stale > 18 and maintainers <= 1)
+                inactive_flag = bool(info.get("inactive"))
+                is_abandoned = inactive_flag or months_stale > 24 or (months_stale > 18 and maintainers <= 1)
 
+                reason = (
+                    "Package marked Inactive in PyPI trove classifiers"
+                    if inactive_flag
+                    else f"Package unmaintained for ~{int(months_stale)} months (maintainers: {maintainers})"
+                )
                 finding = {
                     "category": "ABANDONED",
                     "severity": "MEDIUM",
                     "package": dep.name,
                     "version": dep.version or dep.raw_spec,
-                    "title": f"Package unmaintained for ~{int(months_stale)} months (maintainers: {maintainers})",
+                    "title": reason,
                     "reference": sanitize_reference_url(info["url"]),
                 }
                 _cache_set(
@@ -340,13 +347,17 @@ class SupplyChainClient:
             latest_dt = max(datetime.fromisoformat(ts.replace("Z", "+00:00")) for ts in upload_times)
             meta_resp = client.get(f"https://pypi.org/pypi/{dep.name}/json")
             maintainers = 1
+            inactive = False
             if meta_resp.status_code == 200:
                 info = meta_resp.json().get("info", {})
                 if info.get("maintainer") and info.get("author") and info["maintainer"] != info["author"]:
                     maintainers = 2
+                classifiers = info.get("classifiers") or []
+                inactive = any("Development Status :: 7 - Inactive" in str(c) for c in classifiers)
             return {
                 "last_release": latest_dt,
                 "maintainers": maintainers,
+                "inactive": inactive,
                 "url": f"https://pypi.org/project/{dep.name}/",
             }
 
@@ -466,6 +477,7 @@ class SupplyChainClient:
             verify_public_dns("raw.githubusercontent.com")
             for candidate, src_type in (
                 ("requirements.txt", "requirements"),
+                ("pyproject.toml", "pyproject"),
                 ("package.json", "package_json"),
                 ("Dockerfile", "dockerfile"),
             ):
@@ -475,7 +487,7 @@ class SupplyChainClient:
                     if len(r.content) > MAX_REMOTE_MANIFEST_BYTES:
                         raise ValueError("Remote manifest exceeds 512 KB size limit.")
                     return src_type, r.text
-            raise ValueError("No requirements.txt, package.json, or Dockerfile found in repository root.")
+            raise ValueError("No requirements.txt, pyproject.toml, package.json, or Dockerfile found in repository root.")
         finally:
             if should_close:
                 client.close()
@@ -484,6 +496,8 @@ class SupplyChainClient:
     def _infer_source_type(filename: str) -> str:
         if "package.json" in filename:
             return "package_json"
+        if "pyproject.toml" in filename:
+            return "pyproject"
         if "dockerfile" in filename:
             return "dockerfile"
         return "requirements"
@@ -492,8 +506,12 @@ class SupplyChainClient:
         findings: list[dict[str, Any]] = []
         max_pkgs = self.settings.max_manifest_packages
 
-        if source_type == "requirements":
-            deps = parse_requirements_txt(manifest_text)[:max_pkgs]
+        if source_type in {"requirements", "pyproject"}:
+            deps = (
+                parse_requirements_txt(manifest_text)
+                if source_type == "requirements"
+                else parse_pyproject_toml(manifest_text)
+            )[:max_pkgs]
             for dep in deps:
                 if not dep.pinned:
                     findings.append(

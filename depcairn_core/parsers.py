@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from dataclasses import dataclass
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -46,6 +47,35 @@ _FROM_RE = re.compile(
 )
 
 
+def _extract_req_entry(line: str) -> ParsedDependency | None:
+    try:
+        req = Requirement(line)
+    except InvalidRequirement:
+        return None
+
+    exact_version: str | None = None
+    pinned = False
+    for spec in req.specifier:
+        if spec.operator in {"==", "==="}:
+            exact_version = spec.version
+            pinned = True
+            break
+    if exact_version is None:
+        for spec in req.specifier:
+            match = _VERSION_RE.search(spec.version)
+            if match:
+                exact_version = match.group(1)
+                break
+
+    return ParsedDependency(
+        ecosystem="PyPI",
+        name=req.name.lower(),
+        version=exact_version,
+        raw_spec=line,
+        pinned=pinned,
+    )
+
+
 def parse_requirements_txt(content: str) -> list[ParsedDependency]:
     dependencies: list[ParsedDependency] = []
     seen: set[tuple[str, str]] = set()
@@ -53,39 +83,62 @@ def parse_requirements_txt(content: str) -> list[ParsedDependency]:
         line = raw_line.split("#", 1)[0].strip()
         if not line or line.startswith(("-", "--")):
             continue
-        try:
-            req = Requirement(line)
-        except InvalidRequirement:
+        dep = _extract_req_entry(line)
+        if dep is None:
             continue
-
-        exact_version: str | None = None
-        pinned = False
-        for spec in req.specifier:
-            if spec.operator in {"==", "==="}:
-                exact_version = spec.version
-                pinned = True
-                break
-        if exact_version is None:
-            for spec in req.specifier:
-                match = _VERSION_RE.search(spec.version)
-                if match:
-                    exact_version = match.group(1)
-                    break
-
-        pkg_key = (req.name.lower(), exact_version or "")
+        pkg_key = (dep.name, dep.version or "")
         if pkg_key in seen:
             continue
         seen.add(pkg_key)
+        dependencies.append(dep)
+    return dependencies
 
-        dependencies.append(
-            ParsedDependency(
-                ecosystem="PyPI",
-                name=req.name.lower(),
-                version=exact_version,
-                raw_spec=line,
-                pinned=pinned,
-            )
-        )
+
+def parse_pyproject_toml(content: str) -> list[ParsedDependency]:
+    """Parse PEP 621 [project.dependencies] and [tool.poetry.dependencies] from pyproject.toml."""
+    if not content.strip():
+        return []
+    data = tomllib.loads(content)
+    dependencies: list[ParsedDependency] = []
+    seen: set[tuple[str, str]] = set()
+
+    project_deps = data.get("project", {}).get("dependencies", [])
+    if isinstance(project_deps, list):
+        for entry in project_deps:
+            if not isinstance(entry, str) or not entry.strip():
+                continue
+            dep = _extract_req_entry(entry.strip())
+            if dep is None:
+                continue
+            pkg_key = (dep.name, dep.version or "")
+            if pkg_key not in seen:
+                seen.add(pkg_key)
+                dependencies.append(dep)
+
+    poetry_deps = data.get("tool", {}).get("poetry", {}).get("dependencies", {})
+    if isinstance(poetry_deps, dict):
+        for name, spec in poetry_deps.items():
+            if not isinstance(name, str) or name.lower() == "python":
+                continue
+            ver_str = spec.get("version", "") if isinstance(spec, dict) else (spec if isinstance(spec, str) else "")
+            ver_str = ver_str.strip()
+            cleaned = _SEMVER_PREFIX_RE.sub("", ver_str)
+            m = _VERSION_RE.search(cleaned)
+            version = m.group(1) if m else None
+            pinned = bool(re.fullmatch(r"(?:==)?\d+(?:\.\d+){1,2}", ver_str))
+            pkg_key = (name.lower(), version or "")
+            if pkg_key not in seen:
+                seen.add(pkg_key)
+                dependencies.append(
+                    ParsedDependency(
+                        ecosystem="PyPI",
+                        name=name.lower(),
+                        version=version,
+                        raw_spec=f"{name}{ver_str}" if ver_str else name,
+                        pinned=pinned,
+                    )
+                )
+
     return dependencies
 
 
