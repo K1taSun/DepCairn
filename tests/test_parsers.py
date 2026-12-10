@@ -1,5 +1,6 @@
 import json
 import sys
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -7,7 +8,12 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from depcairn_core.parsers import parse_dockerfile, parse_package_json, parse_requirements_txt
+from depcairn_core.parsers import (
+    parse_dockerfile,
+    parse_package_json,
+    parse_pyproject_toml,
+    parse_requirements_txt,
+)
 
 
 class TestParsers(unittest.TestCase):
@@ -90,6 +96,35 @@ class TestParsers(unittest.TestCase):
 
         self.assertEqual(images[2].product, "nginx")
         self.assertTrue(images[2].is_latest)
+
+    def test_pyproject_toml_pep621_poetry_and_errors(self):
+        raw = """
+        [project]
+        name = "demo"
+        dependencies = [
+          "Flask>=3.0.0",
+          "requests==2.19.0",
+        ]
+
+        [tool.poetry.dependencies]
+        python = "^3.12"
+        pyyaml = { version = "^5.3" }
+        jinja2 = "2.4.1"
+        """
+        deps = parse_pyproject_toml(raw)
+        by_name = {d.name: d for d in deps}
+        self.assertNotIn("python", by_name)
+        self.assertEqual(by_name["requests"].version, "2.19.0")
+        self.assertTrue(by_name["requests"].pinned)
+        self.assertEqual(by_name["flask"].version, "3.0.0")
+        self.assertFalse(by_name["flask"].pinned)
+        self.assertEqual(by_name["pyyaml"].version, "5.3")
+        self.assertEqual(by_name["jinja2"].version, "2.4.1")
+        self.assertTrue(by_name["jinja2"].pinned)
+
+        self.assertEqual(parse_pyproject_toml("   "), [])
+        with self.assertRaises(tomllib.TOMLDecodeError):
+            parse_pyproject_toml("[project\nbad =")
 
 
 if __name__ == "__main__":

@@ -28,7 +28,9 @@ if "jinja2" not in sys.modules and importlib.util.find_spec("jinja2") is None:
 from fastapi import HTTPException
 
 from api import app as api_module
-from depcairn_core.config import get_settings, read_secret_or_env
+from depcairn_core.clients import SupplyChainClient
+from depcairn_core.config import Settings, get_settings, read_secret_or_env
+from depcairn_core.parsers import ParsedDependency
 from depcairn_core.ssrf import sanitize_reference_url, validate_github_url, verify_public_dns
 
 
@@ -123,6 +125,44 @@ class TestSecurityControls(unittest.TestCase):
                 source_type="requirements",
                 manifest="flask==3.0.0",
             )
+
+    def test_pyproject_accepted_and_pypi_inactive_classifier_flagged(self):
+        payload = api_module.ProjectCreatePayload(
+            name="pyproj-app",
+            source_type="pyproject",
+            manifest='[project]\ndependencies = ["flask==3.0.0"]\n',
+        )
+        self.assertEqual(payload.source_type, "pyproject")
+
+        fake_http = MagicMock()
+        simple_resp = MagicMock(status_code=200)
+        simple_resp.json.return_value = {"files": [{"upload-time": "2026-10-01T12:00:00Z"}]}
+        meta_resp = MagicMock(status_code=200)
+        meta_resp.json.return_value = {
+            "info": {
+                "author": "A",
+                "maintainer": "B",
+                "classifiers": ["Development Status :: 7 - Inactive"],
+            }
+        }
+        fake_http.get.side_effect = [simple_resp, meta_resp]
+
+        settings = Settings(
+            database_url="",
+            redis_url="",
+            cache_ttl_hours=6,
+            offline_fallback=False,
+            github_token="",
+            max_manifest_packages=300,
+            http_timeout_sec=2.0,
+        )
+        client = SupplyChainClient(settings=settings, http_client=fake_http)
+        findings = client.check_freshness(
+            [ParsedDependency(ecosystem="PyPI", name="legacy-lib", version="1.0.0", raw_spec="legacy-lib==1.0.0", pinned=True)]
+        )
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["category"], "ABANDONED")
+        self.assertIn("Inactive", findings[0]["title"])
 
 
 if __name__ == "__main__":
