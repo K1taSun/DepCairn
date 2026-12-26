@@ -1,6 +1,47 @@
+<div align="center">
+
 # DepCairn
 
-Self-hosted skaner ryzyka zależności (`requirements.txt`, `pyproject.toml`, `package.json`) oraz obrazów bazowych `Dockerfile` z asynchroniczną kolejką zadań, bazą historii skanów i monitoringiem wielokontenerowym w Zabbix 7.0 LTS.
+**Self-hosted skaner ryzyka zależności i obrazów bazowych Docker**
+
+Wgraj plik z zależnościami lub podaj repozytorium GitHub, a DepCairn znajdzie znane podatności,<br>
+porzucone pakiety i obrazy po zakończeniu wsparcia, po czym wystawi ocenę od A do F.
+
+[![CI](https://github.com/K1taSun/DepCairn/actions/workflows/ci.yml/badge.svg)](https://github.com/K1taSun/DepCairn/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Redis 7](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![Zabbix 7.0 LTS](https://img.shields.io/badge/Zabbix-7.0_LTS-D40000)
+[![Licencja MIT](https://img.shields.io/badge/Licencja-MIT-green)](LICENSE)
+
+[Technologie](#technologie) · [Komponenty](#komponenty-6-logicznych-komponentów) · [Uruchomienie](#uruchomienie-docker-compose) · [Testy](#testy-i-weryfikacja)
+
+</div>
+
+## Co robi DepCairn
+
+- **Skanuje** `requirements.txt`, `pyproject.toml`, `package.json` i `Dockerfile`.
+- **Ocenia** projekt w skali 0–100 (`Health Score`) i zapisuje historię skanów z wykresem trendu.
+- **Działa w tle:** skany trafiają do kolejki Redis, a przetwarza je osobny worker.
+- **Alarmuje** w Zabbix 7.0 LTS, m.in. o krytycznych CVE i zatrzymanym workerze.
+
+## Technologie
+
+| Obszar | Technologie | Zastosowanie |
+|---|---|---|
+| Język | Python 3.12 | API, worker i konfiguracja Zabbixa |
+| Backend | FastAPI 0.115, Uvicorn 0.34, Pydantic 2.10 | REST API, serwer ASGI, walidacja danych |
+| Frontend | Jinja2 3.1, HTML, CSS, JavaScript, SVG | Panel WWW bez frameworka JS |
+| Baza danych | PostgreSQL 16, psycopg 3.2 | Projekty, skany i znaleziska |
+| Kolejka i cache | Redis 7, redis-py 5.2 | Zadania skanowania, cache API, heartbeat workera |
+| Klient HTTP i parser | HTTPX 0.28, packaging 24.2 | Zapytania do zewnętrznych API, parsowanie wymagań Pythona |
+| Źródła danych | OSV.dev, PyPI, npm, endoflife.date, GitHub | Podatności, metadane pakietów, daty końca wsparcia, pliki repozytoriów |
+| Reverse proxy | Nginx 1.27 | Nagłówki bezpieczeństwa, rate limiting, limit uploadu |
+| Monitoring | Zabbix 7.0 LTS, Zabbix Agent 2 | Metryki, stan kontenerów, alerty |
+| Konteneryzacja | Docker Compose, Docker Swarm | Uruchomienie lokalne i klastrowe |
+| Testy i CI | unittest, pytest, Ruff, GitHub Actions | Testy, linting, walidacja Compose |
 
 ## Komponenty (6 logicznych komponentów)
 
