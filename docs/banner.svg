@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-labelledby="t">
+  <title id="t">DepCairn: kopiec kamieni symbolizujących zależności, jeden z nich pęknięty</title>
+  <rect width="1200" height="360" rx="16" fill="#0f2942"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+    <text x="80" y="178" font-size="92" font-weight="700" fill="#fff">DepCairn</text>
+    <text x="84" y="230" font-size="28" fill="#cbd5e1">Sprawdź, na czym stoi Twój projekt</text>
+  </g>
+  <path d="M700 318H1140" stroke="#1b6b93" stroke-width="4" stroke-linecap="round"/>
+  <g>
+    <path d="M762 316C738 300 744 262 782 254C850 242 1000 240 1056 254C1096 264 1100 302 1074 316Z" fill="#1b6b93"/>
+    <path d="M806 246C782 232 790 198 824 192C880 182 980 184 1018 194C1050 204 1052 234 1030 246C970 238 870 238 806 246Z" fill="#94a3b8"/>
+    <path d="M832 184C812 170 822 140 850 135C900 126 960 128 988 136C1014 145 1014 172 996 185C940 176 890 176 832 184Z" fill="#dc2626"/>
+    <path d="M922 130L910 146L926 158L914 178" fill="none" stroke="#0f2942" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M864 126C848 112 858 90 880 86C912 80 942 82 960 88C980 96 978 116 964 128C930 120 900 120 864 126Z" fill="#cbd5e1"/>
+    <path d="M890 78C880 64 890 46 908 43C926 40 944 46 948 58C951 68 946 76 940 80C924 74 908 74 890 78Z" fill="#1b6b93"/>
+  </g>
+</svg>

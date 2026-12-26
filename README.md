@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/banner.svg" alt="DepCairn: kopiec kamieni symbolizujących zależności, jeden z nich pęknięty" width="100%">
+
 # DepCairn
 
 **Self-hosted skaner ryzyka zależności i obrazów bazowych Docker**
